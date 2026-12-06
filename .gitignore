@@ -1,0 +1,16 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local image datasets and metadata (keep private/local)
+raw_images/
+test_images/
+
+# Model caches and local configuration
+.cache/
+huggingface_cache/
+.env
+*.log

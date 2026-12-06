@@ -1,0 +1,10 @@
+# Capstione_01.py icin gerekli paketler.
+# CPU/GPU PyTorch secimi icin resmi secici: https://pytorch.org/get-started/locally/
+numpy
+pandas
+Pillow
+openpyxl
+torch
+transformers
+faiss-cpu
+
