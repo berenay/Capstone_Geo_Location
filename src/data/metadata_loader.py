@@ -92,13 +92,30 @@ def load_metadata(metadata_path: Path, image_dir: Path) -> tuple[pd.DataFrame, l
     if missing_columns:
         raise ValueError(f"Excel'de gerekli sütun(lar) yok: {', '.join(sorted(missing_columns))}")
 
-    # Tamamen boş biçimlendirilmiş satırları kayıt sayma; kısmi kayıtları raporla.
+    # Tamamen boş biçimlendirilmiş satırları ve yalnızca image_id içeren
+    # boş yer tutucuları kayıt sayma; atlanan satırları kullanıcıya bildir.
     data = data.dropna(how="all").copy()
+    warnings: list[str] = []
+    required_values = ["filename", "lat", "lon", "location_name"]
+    placeholder_indices = [
+        index
+        for index, row in data.iterrows()
+        if all(
+            pd.isna(row[column]) or (isinstance(row[column], str) and not row[column].strip())
+            for column in required_values
+        )
+    ]
+    if placeholder_indices:
+        excel_rows = ", ".join(str(int(index) + 2) for index in placeholder_indices)
+        warnings.append(
+            f"Excel satırları {excel_rows}: filename/lat/lon/location_name boş olduğu için "
+            "yer tutucu kayıtlar kullanılmadı."
+        )
+        data = data.drop(index=placeholder_indices).copy()
     if data.empty:
-        raise ValueError("Excel'de hiç referans kaydı bulunamadı.")
+        raise ValueError("Excel'de hiç kullanılabilir referans kaydı bulunamadı.")
 
     problems: list[str] = []
-    warnings: list[str] = []
     resolved_paths: list[Path | None] = []
     latitudes: list[float | None] = []
     longitudes: list[float | None] = []

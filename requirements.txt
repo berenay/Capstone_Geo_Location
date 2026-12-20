@@ -7,4 +7,7 @@ openpyxl
 torch
 transformers
 faiss-cpu
+streamlit
+folium
+streamlit-folium
 

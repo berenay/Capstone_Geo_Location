@@ -1,0 +1,32 @@
+{
+  "type": "FeatureCollection",
+  "name": "AGU Sumer Campus outline",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "name": "AGÜ Sümer Kampüsü (OpenStreetMap çizgisi)",
+        "source": "OpenStreetMap way 868658364",
+        "source_url": "https://www.openstreetmap.org/way/868658364",
+        "boundary_note": "Mapped university area; not an official property boundary"
+      },
+      "geometry": {
+        "type": "Polygon",
+        "coordinates": [[
+          [35.4788639, 38.7370224],
+          [35.4768105, 38.7362612],
+          [35.4769826, 38.7359679],
+          [35.4748435, 38.7352042],
+          [35.4746864, 38.7354719],
+          [35.4737050, 38.7351173],
+          [35.4720117, 38.7378746],
+          [35.4708904, 38.7398220],
+          [35.4728413, 38.7404864],
+          [35.4757535, 38.7415914],
+          [35.4788639, 38.7370224]
+        ]]
+      }
+    }
+  ]
+}
+

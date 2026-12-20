@@ -1,16 +1,17 @@
-# Python
+# Python environments and generated files
 .venv/
 venv/
 __pycache__/
 *.py[cod]
 .pytest_cache/
 
-# Local image datasets and metadata (keep private/local)
+# Local datasets and queries; do not push photos or workbook coordinates
 raw_images/
 test_images/
 
-# Model caches and local configuration
+# Local model/cache/configuration files
 .cache/
 huggingface_cache/
 .env
 *.log
+
