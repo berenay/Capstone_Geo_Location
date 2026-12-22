@@ -32,22 +32,24 @@ Ardından uygulamayı başlatın:
 streamlit run app.py
 ~~~
 
-Tarayıcıdaki arayüzden JPEG/PNG yükleyip “Konumu tahmin et” düğmesini seçin. Harita, AGÜ Sümer Kampüsü’nün OpenStreetMap’teki alan çizgisini ve ilk eşleşmenin koordinatını gösterir. Daire işareti koordinatı görsel olarak vurgular; henüz proposal’daki adaptif güven yarıçapı değildir.
+Tarayıcıdaki arayüzden JPEG/PNG yükleyip “Konumu tahmin et” düğmesini seçin. Varsayılan olarak CLIP ilk 10 adayı getirir; SuperPoint + LightGlue yerel noktaları eşleştirir ve RANSAC geometrik tutarlılığa göre adayları yeniden sıralar. Harita ilk sıradaki koordinatı gösterir. Daire işareti koordinatı görsel olarak vurgular; proposal’daki adaptif güven yarıçapı değildir.
 
 CLI baseline’ı kullanmak için:
 
 ~~~powershell
 python .\kodlar\Capstione_01.py --validate-data
 python .\kodlar\Capstione_01.py "C:\tam\yol\sorgu.jpeg"
+python .\kodlar\Capstione_01.py "C:\tam\yol\sorgu.jpeg" --geometric-rerank --candidate-k 10 --top-k 3
 ~~~
 
-İlk tahminde CLIP modeli Hugging Face üzerinden indirilir. İnternet bağlantısı ve yeterli disk alanı gerekir. Model bellekte önbelleğe alınır; referans özellikleri de dosya değişmediği sürece yeniden hesaplanmaz.
+İlk tahminde CLIP ve SuperPoint/LightGlue modelleri Hugging Face üzerinden indirilir. İnternet bağlantısı ve yeterli disk alanı gerekir. Modeller bellekte önbelleğe alınır; referans özellikleri de dosya değişmediği sürece yeniden hesaplanmaz.
 
 ## Mevcut sınırlar
 
-- Baseline CLIP ViT-L/14 cosine benzerliğiyle sıralama yapar; skor olasılık veya kalibre edilmiş güven değildir.
-- Tahmini koordinat ilk eşleşen referansın koordinatıdır.
-- SuperPoint + LightGlue + RANSAC, ağırlıklı koordinat interpolasyonu, adaptif yarıçap ve beş backbone karşılaştırması henüz bu arayüze eklenmemiştir.
+- CLIP cosine skoru olasılık veya kalibre edilmiş güven değildir. RANSAC iç-örnek sayısı da tek başına güven değeri değildir.
+- Geometrik yeniden sıralama yalnızca CLIP'in ilk K adayı içinde çalışır; doğru fotoğraf ilk K'ya alınmadıysa onu bulamaz.
+- Şu an koordinat ilk sıradaki referanstan alınır. Proposal’daki ağırlıklı koordinat interpolasyonu, adaptif yarıçap ve beş backbone karşılaştırması henüz uygulanmamıştır.
+- Gece/gündüz, bakış açısı ve örtüşme farkı yerel eşleşmeyi bozabilir. Her testte CLIP sırası ile yeniden sıralama sonucu ayrı kaydedilip ölçülmelidir.
 - Test koordinatları tahmin sırasında kullanılmamalı; ayrı bir değerlendirme dosyasında saklanıp tahmin tamamlandıktan sonra ölçüm için okunmalıdır.
 - Harita sınırı OpenStreetMap way 868658364 verisidir; resmî mülkiyet sınırı olarak değerlendirilmemelidir. Harita ve çizgi için © OpenStreetMap contributors (ODbL) atfı gösterilir.
 - raw_images/ ve test_images/ .gitignore ile Git dışında tutulur. Fotoğraf ve metadata dosyaları depoya eklenmemelidir.
