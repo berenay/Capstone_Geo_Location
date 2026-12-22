@@ -5,7 +5,8 @@ pandas
 Pillow
 openpyxl
 torch
-transformers
+transformers>=4.53
+opencv-python-headless>=4.8
 faiss-cpu
 streamlit
 folium
