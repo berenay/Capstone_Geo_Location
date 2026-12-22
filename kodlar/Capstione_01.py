@@ -124,14 +124,25 @@ def main() -> int:
     parser.add_argument("query", nargs="?", help="Sorgu JPEG/PNG dosyasının yolu")
     parser.add_argument("--top-k", type=int, default=3, help="Gösterilecek eşleşme sayısı (varsayılan: 3)")
     parser.add_argument(
+        "--geometric-rerank",
+        action="store_true",
+        help="CLIP adaylarını SuperPoint + LightGlue + RANSAC ile yeniden sırala",
+    )
+    parser.add_argument(
+        "--candidate-k",
+        type=int,
+        default=10,
+        help="Geometrik kontrolden geçirilecek CLIP adayı (varsayılan: 10)",
+    )
+    parser.add_argument(
         "--validate-data",
         action="store_true",
         help="Excel ve tüm referans görsellerini model indirmeden doğrula",
     )
     args = parser.parse_args()
 
-    if args.top_k < 1:
-        parser.error("--top-k en az 1 olmalı.")
+    if args.top_k < 1 or args.candidate_k < 1:
+        parser.error("--top-k ve --candidate-k en az 1 olmalı.")
 
     try:
         data, reference_paths, warnings = load_reference_data()
@@ -166,20 +177,35 @@ def main() -> int:
             [encode_image(path, processor, model, device) for path in reference_paths]
         )
         query_vector = encode_image(query_path, processor, model, device)
-        results = rank_references(query_vector, reference_vectors, reference_paths, query_path, args.top_k)
+        candidate_count = max(args.top_k, args.candidate_k) if args.geometric_rerank else args.top_k
+        clip_results = rank_references(
+            query_vector, reference_vectors, reference_paths, query_path, candidate_count
+        )
+        if args.geometric_rerank:
+            from src.prediction.geometric_reranker import load_matcher, rerank_candidates
+
+            matcher = load_matcher(0 if device == "cuda" else -1)
+            results = rerank_candidates(query_path, reference_paths, clip_results, matcher)[: args.top_k]
+        else:
+            results = [(index, score, None, None, None) for index, score in clip_results]
 
         print(f"\nSorgu: {query_path.name}")
         print("Benzerlik puanı cosine skorudur; olasılık veya kalibre edilmiş güven değildir.\n")
-        for rank, (row_index, score) in enumerate(results, start=1):
+        for rank, (row_index, score, inliers, local_matches, _inlier_ratio) in enumerate(results, start=1):
             row = data.iloc[row_index]
             label = row["location_name"] or "Açıklama yok"
             print(f"#{rank} {row['filename']} | {label}")
             print(f"   Koordinat: {row['lat_deg']:.6f}, {row['lon_deg']:.6f}")
             print(f"   Cosine benzerliği: {score:.4f}")
+            if inliers is not None:
+                print(f"   RANSAC iç-örneği: {inliers} / {local_matches} LightGlue eşleşmesi")
             print(f"   Referans yolu: {reference_paths[row_index]}")
 
-        print("\nBaseline tahmini, ilk eşleşen referansın koordinatıdır.")
-        print("Bu prototip henüz rapordaki geometrik yeniden sıralamayı veya haritayı uygulamaz.")
+        if args.geometric_rerank:
+            print("\nSıralama: CLIP top-K adayları, RANSAC iç-örnek sayısı ve CLIP skoru.")
+            print("RANSAC iç-örnek sayısı kalibre edilmiş güven değildir.")
+        else:
+            print("\nBaseline tahmini, ilk CLIP eşleşen referansın koordinatıdır.")
         return 0
     except Exception as exc:
         print(f"Hata: {exc}", file=sys.stderr)
