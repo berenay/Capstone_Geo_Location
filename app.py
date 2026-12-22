@@ -16,6 +16,7 @@ from streamlit_folium import st_folium
 
 from kodlar.Capstione_01 import MODEL_ID, encode_image, rank_references
 from src.data.metadata_loader import load_metadata
+from src.prediction.geometric_reranker import load_matcher, rerank_candidates
 
 PROJECT_DIR = Path(__file__).resolve().parent
 IMAGE_DIR = PROJECT_DIR / "raw_images"
@@ -32,6 +33,11 @@ def load_clip_model():
     model = CLIPModel.from_pretrained(MODEL_ID).to(device)
     model.eval()
     return processor, model, device
+
+
+@st.cache_resource(show_spinner="SuperPoint + LightGlue modeli yükleniyor…")
+def load_geometric_matcher(device: str):
+    return load_matcher(0 if device == "cuda" else -1)
 
 
 @st.cache_data(show_spinner="Referans görselleri hazırlanıyor…")
@@ -114,13 +120,17 @@ with st.sidebar:
         type=["jpg", "jpeg", "png"],
         help="Fotoğraf tahmin sırasında geçici olarak işlenir; raw_images klasörüne eklenmez.",
     )
-    top_k = st.slider("Gösterilecek eşleşme sayısı", min_value=1, max_value=10, value=3)
+    candidate_k = st.slider("CLIP ile getirilecek aday sayısı", min_value=3, max_value=10, value=10)
+    use_geometric_reranking = st.checkbox(
+        "SuperPoint + LightGlue + RANSAC ile yeniden sırala", value=True
+    )
     st.caption("Test koordinatları tahmin adımında kullanılmaz. Değerlendirme etiketleri ayrı tutulmalıdır.")
 
 query_hash = hashlib.sha256(uploaded.getvalue()).hexdigest() if uploaded else None
-if st.session_state.get("query_hash") != query_hash:
+prediction_key = (query_hash, use_geometric_reranking, candidate_k)
+if st.session_state.get("prediction_key") != prediction_key:
     st.session_state.pop("prediction", None)
-    st.session_state["query_hash"] = query_hash
+    st.session_state["prediction_key"] = prediction_key
 
 reference_data = None
 reference_paths: list[Path] = []
@@ -154,12 +164,25 @@ if uploaded is not None:
                         query_path = Path(temp_dir) / f"query{suffix}"
                         query_path.write_bytes(uploaded.getvalue())
                         query_vector = encode_image(query_path, processor, model, device)
-                        ranked = rank_references(
-                            query_vector, vectors, reference_paths, query_path, top_k
+                        clip_ranked = rank_references(
+                            query_vector, vectors, reference_paths, query_path, candidate_k
                         )
+                        if use_geometric_reranking:
+                            matcher = load_geometric_matcher(device)
+                            geometric_ranked = rerank_candidates(
+                                query_path, reference_paths, clip_ranked, matcher
+                            )
+                            ranked = geometric_ranked[:3]
+                        else:
+                            ranked = [
+                                (index, score, None, None, None)
+                                for index, score in clip_ranked[:3]
+                            ]
+
+                    clip_positions = {index: pos for pos, (index, _score) in enumerate(clip_ranked, 1)}
 
                 matches = []
-                for index, score in ranked:
+                for index, score, inliers, local_matches, inlier_ratio in ranked:
                     row = reference_data.iloc[index]
                     matches.append(
                         {
@@ -168,26 +191,40 @@ if uploaded is not None:
                             "lat": float(row["lat_deg"]),
                             "lon": float(row["lon_deg"]),
                             "score": float(score),
+                            "clip_rank": int(clip_positions.get(index, 0)),
+                            "inliers": inliers,
+                            "local_matches": local_matches,
+                            "inlier_ratio": inlier_ratio,
                             "image_path": str(reference_paths[index]),
                         }
                     )
                 st.session_state["prediction"] = {
-                    "query_hash": query_hash,
+                    "prediction_key": prediction_key,
                     "matches": matches,
+                    "ranking_method": "geometric" if use_geometric_reranking else "clip",
                     **matches[0],
                 }
             except Exception as exc:
                 st.error(f"Tahmin sırasında hata oluştu: {exc}")
 
 prediction = st.session_state.get("prediction")
-if prediction and prediction.get("query_hash") == query_hash:
+if prediction and prediction.get("prediction_key") == prediction_key:
     st.subheader("Tahmin sonucu")
     left, right = st.columns([1, 1])
     with left:
         st.metric("En benzer konum", prediction["location_name"])
         st.write(f"**Koordinat:** {prediction['lat']:.6f}, {prediction['lon']:.6f}")
         st.write(f"**Cosine benzerliği:** {prediction['score']:.4f}")
-        st.caption("Benzerlik skoru olasılık veya kalibre edilmiş güven değildir.")
+        if prediction["ranking_method"] == "geometric":
+            st.write(
+                f"**RANSAC iç-örneği:** {prediction['inliers']} / "
+                f"{prediction['local_matches']} LightGlue eşleşmesi"
+            )
+            st.caption(f"İlk CLIP sırası: #{prediction['clip_rank']}")
+        st.caption(
+            "Cosine skoru olasılık veya kalibre edilmiş güven değildir. "
+            "RANSAC iç-örnek sayısı da tek başına tahmin güveni değildir."
+        )
     with right:
         st.write("**En iyi referans fotoğrafı**")
         st.image(prediction["image_path"], caption=prediction["filename"], width=360)
@@ -195,7 +232,7 @@ if prediction and prediction.get("query_hash") == query_hash:
     st.subheader("AGÜ Sümer Kampüsü haritası")
     st_folium(make_map(prediction), height=560, key="agu_prediction_map")
     st.caption(
-        "Daire koordinatı görsel olarak vurgular; mevcut baseline’da metre cinsinden güven yarıçapı değildir. "
+        "Daire koordinatı görsel olarak vurgular; metre cinsinden güven yarıçapı değildir. "
         "Kampüs çevresi OpenStreetMap’teki üniversite alanı çizgisidir, resmî mülkiyet sınırı değildir."
     )
 
@@ -207,8 +244,13 @@ if prediction and prediction.get("query_hash") == query_hash:
                 match["image_path"],
                 caption=(
                     f"#{index + 1} {match['location_name']} · "
-                    f"cosine {match['score']:.4f} · "
-                    f"{match['lat']:.6f}, {match['lon']:.6f}"
+                    f"CLIP #{match['clip_rank']} · cosine {match['score']:.4f} · "
+                    + (
+                        f"RANSAC {match['inliers']}/{match['local_matches']} · "
+                        if match["inliers"] is not None
+                        else ""
+                    )
+                    + f"{match['lat']:.6f}, {match['lon']:.6f}"
                 ),
             )
 else:
